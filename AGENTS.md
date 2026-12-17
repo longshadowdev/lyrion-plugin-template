@@ -25,6 +25,7 @@ plugin/                 Everything that ships in the release zip (zip root = thi
 repo.xml                Repository file users add to LMS; updated by the release workflow
 scripts/                Dev tooling (not shipped)
 t/smoke.sh              Optional plugin-specific checks run by scripts/smoke-test.sh
+t/music/                Optional test library (tiny tagged audio files) for the smoke test
 docs/lms-api-cheatsheet.md   Where to find things in the LMS source
 ```
 
@@ -34,7 +35,7 @@ docs/lms-api-cheatsheet.md   Where to find things in the LMS source
 | --- | --- |
 | First-time setup of a new plugin from the template | `scripts/init.sh MyPlugin --author "Name" --repo owner/repo --desc "..."` |
 | Static checks (`perl -c` against LMS libs, XML, strings) | `scripts/check.sh` |
-| Boot LMS with the plugin, scan, run `t/smoke.sh` | `scripts/smoke-test.sh` |
+| Boot LMS with the plugin and `t/music`, scan, run `t/smoke.sh` | `scripts/smoke-test.sh` |
 | Run LMS from source with the plugin (foreground) | `scripts/dev-server.sh` |
 | Same in background / stop / status | `scripts/dev-server.sh start` / `stop` / `status` |
 | Send a CLI command to the dev server | `scripts/lms.sh albums 0 10 tags:la` |
@@ -120,6 +121,18 @@ Spaces instead of tabs break loading silently, and `scripts/check.sh` catches th
 
 - A plugin that fails to compile is disabled with an error in `server.log`, and the UI doesn't show
   it. Always check the log (`grep -i plugins::<name> .lms/state/logs/server.log`).
+- Scans that run inside the server (auto-rescan on file changes, "Rescan Album",
+  `rescan album <id>`) do **not** run post-scan importers. They only send `rescan done`. If
+  your importer has to keep the library in some state, also subscribe to
+  `[['rescan'], ['done']]` in `Plugin.pm` and keep the work idempotent.
+- `$prefs->set` writes the file about 10 seconds later. The scanner is a separate process
+  that reads the pref files, so call `$prefs->savenow` when a scan might start straight away
+  and must see the change. Never write prefs from the scanner: the server would overwrite it.
+- Info-menu item ids (`item_id:` in `albuminfo items`) are positions. They change when the
+  menu's contents change, so look items up by name in tests.
+- In Perl test helpers like `ok($cond, $desc)`, a failed `=~` in list context returns `()`
+  and shifts `$desc` into `$cond`, which makes the check pass. Give the helper a `($$)`
+  prototype or wrap conditions in `scalar(...)`.
 - `initPlugin` in `Plugin.pm` should call `$class->SUPER::initPlugin(@_)` (Slim::Plugin::Base).
 - Template files are cached by the server. Restart the dev server after editing HTML.
 - `install.xml` `<id>` must stay the same forever: LMS uses it to track the installation.
